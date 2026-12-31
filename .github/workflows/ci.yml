@@ -63,23 +63,13 @@ jobs:
       - name: Fast-path benchmark smoke test
         run: cargo run -p nullgate-cli -- bench --iterations 1000 --policy policies/universal-gateway.yaml
 
-  cross-platform-cli:
-    name: Cross-Platform CLI (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
+  cross-platform-windows:
+    name: Cross-Platform CLI (Windows)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install protoc (macOS)
-        if: runner.os == 'macOS'
-        run: brew install protobuf
-
       - name: Install protoc (Windows)
-        if: runner.os == 'Windows'
         run: choco install protoc -y --no-progress
 
       - name: Setup Rust
@@ -93,6 +83,23 @@ jobs:
         run: |
           cargo clippy -p nullgate-core -p nullgate-cli --all-targets -- -D warnings
           cargo test -p nullgate-core -p nullgate-cli
+
+  cross-platform-macos:
+    name: Cross-Platform CLI (macOS via Linux zigbuild)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cross-compile macOS Apple Silicon binary via cargo-zigbuild
+        run: |
+          docker run --rm             -v "$PWD:/io"             -w /io             -e MACOSX_DEPLOYMENT_TARGET=11.3             ghcr.io/rust-cross/cargo-zigbuild:latest             bash -euo pipefail -c '
+              apt-get update && apt-get install -y --no-install-recommends protobuf-compiler file
+              rustc --version
+              zig version
+              rustup target add aarch64-apple-darwin
+              cargo zigbuild --target aarch64-apple-darwin -p nullgate-cli
+              file target/aarch64-apple-darwin/debug/nullgate | grep -i "Mach-O 64-bit"
+            '
 
   docker-check:
     name: Validate Compose & Build Images

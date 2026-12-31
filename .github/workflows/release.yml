@@ -10,15 +10,6 @@ on:
         description: "Existing git tag to build and publish (e.g. v5.2.1)"
         required: true
         type: string
-      macos_runner:
-        description: "macOS runner label (try macos-15-intel if arm64 pool is congested)"
-        required: false
-        default: "macos-latest"
-        type: choice
-        options:
-          - macos-latest
-          - macos-15
-          - macos-15-intel
 
 permissions:
   contents: write
@@ -100,37 +91,32 @@ jobs:
           if-no-files-found: ignore
 
   build-cli-macos:
-    name: Build CLI (macOS arm64 + x64)
-    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
-    continue-on-error: true
+    name: Build CLI (macOS arm64 + x64 via Linux zigbuild)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - name: Install protoc
-        run: brew install protobuf
-
-      - name: Setup Rust (both macOS targets)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release-macos
-
-      - name: Build & Package macOS aarch64 and x86_64
+      - name: Cross-compile & Package macOS aarch64 and x86_64
         run: |
-          mkdir -p dist
-          for pair in "aarch64-apple-darwin:nullgate-macos-aarch64" "x86_64-apple-darwin:nullgate-macos-x86_64"; do
-            TARGET="${pair%%:*}"
-            ASSET="${pair##*:}"
-            cargo build --release --target "$TARGET" -p nullgate-cli
-            rm -rf dist/stage && mkdir -p dist/stage
-            cp "target/${TARGET}/release/nullgate" "dist/stage/nullgate"
-            tar -czf "dist/${ASSET}.tar.gz" -C dist/stage nullgate
-          done
+          docker run --rm             -v "$PWD:/io"             -w /io             -e MACOSX_DEPLOYMENT_TARGET=11.3             ghcr.io/rust-cross/cargo-zigbuild:latest             bash -euo pipefail -c '
+              apt-get update && apt-get install -y --no-install-recommends protobuf-compiler file
+              rustc --version
+              zig version
+              rustup target add aarch64-apple-darwin x86_64-apple-darwin
+              mkdir -p dist
+              for pair in "aarch64-apple-darwin:nullgate-macos-aarch64" "x86_64-apple-darwin:nullgate-macos-x86_64"; do
+                TARGET="${pair%%:*}"
+                ASSET="${pair##*:}"
+                cargo zigbuild --release --target "$TARGET" -p nullgate-cli
+                file "target/${TARGET}/release/nullgate" | grep -i "Mach-O 64-bit"
+                rm -rf dist/stage && mkdir -p dist/stage
+                cp "target/${TARGET}/release/nullgate" "dist/stage/nullgate"
+                tar -czf "dist/${ASSET}.tar.gz" -C dist/stage nullgate
+              done
+              chmod -R a+rX dist
+            '
 
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v4
@@ -141,10 +127,9 @@ jobs:
   publish-release:
     name: Publish GitHub Release & SHA256SUMS
     needs: [build-cli-core, build-cli-macos]
-    if: ${{ !cancelled() && needs.build-cli-core.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Download all available CLI artifacts
+      - name: Download all CLI artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
