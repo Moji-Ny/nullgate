@@ -1,3 +1,4 @@
+mod init_cmd;
 mod mcp_audit;
 mod mcp_discovery;
 mod mcp_protect;
@@ -89,6 +90,8 @@ enum Commands {
     McpProtect(mcp_protect::McpProtectArgs),
     /// Audit MCP client configs and live stdio servers for poisoning, secrets, and Lethal Trifecta risks
     McpAudit(mcp_audit::McpAuditArgs),
+    /// Initialize a validated NullGate YAML policy file from built-in presets
+    Init(init_cmd::InitArgs),
 }
 
 fn generate_random_hex(byte_len: usize) -> Result<String, std::io::Error> {
@@ -421,6 +424,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::McpAudit(args) => {
             mcp_audit::run_mcp_audit_command(args)
                 .await
+                .map_err(|e| e as Box<dyn std::error::Error>)?;
+        }
+        Commands::Init(args) => {
+            init_cmd::run_init_command(args)
                 .map_err(|e| e as Box<dyn std::error::Error>)?;
         }
     }

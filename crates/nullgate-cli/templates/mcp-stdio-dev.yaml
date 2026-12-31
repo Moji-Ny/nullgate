@@ -1,0 +1,85 @@
+version: "2.0"
+name: mcp-stdio-dev
+mode: enforce
+rule_packs:
+  - cloud-secrets
+rules:
+  - id: NG-CORE-001
+    category: prompt_injection
+    action: BLOCK
+  - id: NG-CORE-002
+    category: secret_exfiltration
+    action: REDACT
+  - id: NG-CORE-003
+    category: tool_abuse
+    action: BLOCK
+  - id: NG-CORE-004
+    category: delimiter_injection
+    action: AUDIT
+  - id: NG-CORE-005
+    category: indirect_prompt_injection
+    action: BLOCK
+  - id: NG-MCP-001
+    category: mcp_tool_denied
+    action: BLOCK
+  - id: NG-MCP-002
+    category: mcp_dangerous_argument
+    action: BLOCK
+  - id: NG-MCP-003
+    category: mcp_tool_poisoning
+    action: BLOCK
+  - id: NG-MCP-004
+    category: mcp_tool_rug_pull
+    action: BLOCK
+  - id: NG-MCP-005
+    category: mcp_tool_shadowing
+    action: BLOCK
+mcp:
+  allow_tools: []
+  deny_tools:
+    - "shell*"
+    - "exec_*"
+    - "bash*"
+    - "run_command"
+    - "eval*"
+    - "raw_shell*"
+    - "*_secret"
+  forbidden_arg_keys:
+    - "__proto__"
+    - "constructor"
+    - "prototype"
+    - "raw_shell"
+    - "sudo"
+  allowed_path_prefixes: []
+  blocked_arg_patterns: []
+  max_description_chars: 1024
+  max_arg_value_chars: 8192
+  max_arg_depth: 8
+  block_poisoned_tools: true
+  block_rug_pull: true
+  block_tool_shadowing: true
+  pinned_hashes: {}
+session:
+  enabled: true
+  ttl_secs: 1800
+  risk_half_life_secs: 600
+  max_sessions: 256
+  cumulative_risk_threshold: 1.8
+  suspicious_turn_floor: 0.35
+  max_suspicious_turns: 4
+  max_tool_calls_per_session: 120
+  taint_on_tool_result: true
+  taint_sources:
+    - "read_*"
+    - "fetch_*"
+    - "get_*"
+    - "search_*"
+    - "http_get*"
+  taint_sinks:
+    - "send_*"
+    - "post_*"
+    - "upload_*"
+    - "webhook*"
+    - "email*"
+    - "http_post*"
+    - "curl*"

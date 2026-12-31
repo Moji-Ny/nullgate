@@ -9,6 +9,10 @@ inputs:
     description: "Path to an MCP JSON config file (e.g. .mcp.json or .cursor/mcp.json)"
     required: false
     default: ""
+  url:
+    description: "Optional remote Streamable HTTP or SSE MCP server URL to live-audit directly"
+    required: false
+    default: ""
   auto:
     description: "Auto-discover MCP config files in the workspace"
     required: false
@@ -60,6 +64,7 @@ runs:
       shell: bash
       env:
         INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_URL: ${{ inputs.url }}
         INPUT_AUTO: ${{ inputs.auto }}
         INPUT_LIVE: ${{ inputs.live }}
         INPUT_POLICY: ${{ inputs.policy }}
@@ -67,7 +72,9 @@ runs:
         INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
         ARGS=(mcp-audit)
-        if [ -n "$INPUT_CONFIG" ]; then
+        if [ -n "$INPUT_URL" ]; then
+          ARGS+=(--url "$INPUT_URL")
+        elif [ -n "$INPUT_CONFIG" ]; then
           ARGS+=(--config "$INPUT_CONFIG")
         elif [ "$INPUT_AUTO" = "true" ]; then
           ARGS+=(--auto)
