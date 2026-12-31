@@ -1296,12 +1296,14 @@ dependencies = [
 
 [[package]]
 name = "nullgate-cli"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "clap",
+ "getrandom 0.2.17",
  "nullgate-core",
  "nullgate-proxy",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
@@ -1310,7 +1312,7 @@ dependencies = [
 
 [[package]]
 name = "nullgate-core"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "ed25519-dalek",
  "regex",
@@ -1323,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "nullgate-proto"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "prost",
  "tonic",
@@ -1332,7 +1334,7 @@ dependencies = [
 
 [[package]]
 name = "nullgate-proxy"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "axum 0.8.9",
  "bytes",

@@ -10,35 +10,116 @@ permissions:
   packages: write
 
 jobs:
-  release-cli:
-    name: Build & Publish Linux CLI Binary
-    runs-on: ubuntu-latest
+  build-cli:
+    name: Build CLI (${{ matrix.asset }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: nullgate-linux-x86_64
+            ext: tar.gz
+            bin: nullgate
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: nullgate-linux-aarch64
+            ext: tar.gz
+            bin: nullgate
+          - os: macos-14
+            target: aarch64-apple-darwin
+            asset: nullgate-macos-aarch64
+            ext: tar.gz
+            bin: nullgate
+          - os: macos-14
+            target: x86_64-apple-darwin
+            asset: nullgate-macos-x86_64
+            ext: tar.gz
+            bin: nullgate
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: nullgate-windows-x86_64
+            ext: zip
+            bin: nullgate.exe
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install protoc
+      - name: Install protoc (Linux)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Install protoc (macOS)
+        if: runner.os == 'macOS'
+        run: brew install protobuf
+
+      - name: Install protoc (Windows)
+        if: runner.os == 'Windows'
+        run: choco install protoc -y --no-progress
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.asset }}
 
-      - name: Build stripped release binary
+      - name: Build & Package (Unix)
+        if: runner.os != 'Windows'
         run: |
-          cargo build --release -p nullgate-cli
-          mkdir -p dist
-          cp target/release/nullgate-cli dist/nullgate-linux-x86_64
-          strip dist/nullgate-linux-x86_64
-          dist/nullgate-linux-x86_64 --help | grep -q "proxy"
-          (cd dist && sha256sum nullgate-linux-x86_64 > SHA256SUMS.txt)
+          cargo build --release --target ${{ matrix.target }} -p nullgate-cli
+          mkdir -p dist/stage
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/stage/${{ matrix.bin }}"
+          if [ "${{ runner.os }}" = "Linux" ]; then strip "dist/stage/${{ matrix.bin }}"; fi
+          tar -czf "dist/${{ matrix.asset }}.${{ matrix.ext }}" -C dist/stage "${{ matrix.bin }}"
+          if [ "${{ matrix.asset }}" = "nullgate-linux-x86_64" ]; then
+            cp "dist/stage/${{ matrix.bin }}" "dist/nullgate-linux-x86_64"
+          fi
+
+      - name: Build & Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --release --target ${{ matrix.target }} -p nullgate-cli
+          New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/stage/${{ matrix.bin }}"
+          Compress-Archive -Path "dist/stage/${{ matrix.bin }}" -DestinationPath "dist/${{ matrix.asset }}.${{ matrix.ext }}" -Force
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.asset }}
+          path: |
+            dist/${{ matrix.asset }}.${{ matrix.ext }}
+            dist/nullgate-linux-x86_64
+          if-no-files-found: ignore
+
+  publish-release:
+    name: Publish GitHub Release & SHA256SUMS
+    needs: [build-cli]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum nullgate-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            dist/nullgate-linux-x86_64
+            dist/nullgate-*
             dist/SHA256SUMS.txt
 
   publish-docker:

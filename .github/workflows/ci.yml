@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    name: Lint, Proto, Rust & Python Tests
+    name: Lint, Proto, Rust & Python Tests (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +58,36 @@ jobs:
 
       - name: Fast-path benchmark smoke test
         run: cargo run -p nullgate-cli -- bench --iterations 1000 --policy policies/universal-gateway.yaml
+
+  cross-platform-cli:
+    name: Cross-Platform CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc (macOS)
+        if: runner.os == 'macOS'
+        run: brew install protobuf
+
+      - name: Install protoc (Windows)
+        if: runner.os == 'Windows'
+        run: choco install protoc -y --no-progress
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy & Test Core + CLI
+        run: |
+          cargo clippy -p nullgate-core -p nullgate-cli --all-targets -- -D warnings
+          cargo test -p nullgate-core -p nullgate-cli
 
   docker-check:
     name: Validate Compose & Build Images

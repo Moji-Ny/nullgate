@@ -1,0 +1,89 @@
+name: "NullGate MCP Security Audit"
+description: "Audit MCP client configs and live stdio servers for tool poisoning, hardcoded secrets, supply-chain risks, and Lethal Trifecta chains with optional SARIF 2.1.0 output."
+branding:
+  icon: "shield"
+  color: "red"
+
+inputs:
+  config:
+    description: "Path to an MCP JSON config file (e.g. .mcp.json or .cursor/mcp.json)"
+    required: false
+    default: ""
+  auto:
+    description: "Auto-discover MCP config files in the workspace"
+    required: false
+    default: "true"
+  live:
+    description: "Run live initialize + tools/list probes against stdio servers"
+    required: false
+    default: "false"
+  policy:
+    description: "Optional NullGate YAML policy file path"
+    required: false
+    default: ""
+  fail-on:
+    description: "Fail the workflow on findings at or above this severity (low, medium, high, critical)"
+    required: false
+    default: "high"
+  sarif-file:
+    description: "Optional path to write SARIF 2.1.0 output for GitHub Code Scanning"
+    required: false
+    default: ""
+  version:
+    description: "NullGate release tag to install (e.g. v5.2.0 or latest)"
+    required: false
+    default: "latest"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install NullGate CLI (Linux/macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        NULLGATE_VERSION: ${{ inputs.version }}
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/Moji-Ny/nullgate/main/scripts/install.sh" | bash
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Install NullGate CLI (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        NULLGATE_VERSION: ${{ inputs.version }}
+      run: |
+        $env:NULLGATE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "nullgate-bin"
+        irm "https://raw.githubusercontent.com/Moji-Ny/nullgate/main/scripts/install.ps1" | iex
+        Add-Content -Path $env:GITHUB_PATH -Value $env:NULLGATE_INSTALL_DIR
+
+    - name: Run NullGate MCP Audit
+      shell: bash
+      env:
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_AUTO: ${{ inputs.auto }}
+        INPUT_LIVE: ${{ inputs.live }}
+        INPUT_POLICY: ${{ inputs.policy }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        ARGS=(mcp-audit)
+        if [ -n "$INPUT_CONFIG" ]; then
+          ARGS+=(--config "$INPUT_CONFIG")
+        elif [ "$INPUT_AUTO" = "true" ]; then
+          ARGS+=(--auto)
+        fi
+        if [ "$INPUT_LIVE" = "true" ]; then
+          ARGS+=(--live)
+        fi
+        if [ -n "$INPUT_POLICY" ]; then
+          ARGS+=(--policy "$INPUT_POLICY")
+        fi
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          set +e
+          nullgate "${ARGS[@]}" --format sarif > "$INPUT_SARIF_FILE"
+          set -e
+        fi
+        if [ -n "$INPUT_FAIL_ON" ]; then
+          ARGS+=(--fail-on "$INPUT_FAIL_ON")
+        fi
+        nullgate "${ARGS[@]}"
