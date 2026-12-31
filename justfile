@@ -126,3 +126,8 @@ cluster-down:
 
 loadtest:
     cd python && uv run python -m nullgate_engine.loadtest --targets http://127.0.0.1:8080,http://127.0.0.1:8081 --requests 200 --concurrency 20
+
+# Build release CLI and run full live end-to-end verification suite
+e2e:
+    cargo build --release -p nullgate-cli
+    python3 scripts/e2e_verify.py

@@ -60,8 +60,11 @@ jobs:
           uv run ruff check .
           uv run pytest
 
-      - name: Fast-path benchmark smoke test
-        run: cargo run -p nullgate-cli -- bench --iterations 1000 --policy policies/universal-gateway.yaml
+      - name: Build release CLI, benchmark & run full live E2E suite
+        run: |
+          cargo build --release -p nullgate-cli
+          ./target/release/nullgate bench --iterations 1000 --policy policies/universal-gateway.yaml
+          python3 scripts/e2e_verify.py
 
   cross-platform-windows:
     name: Cross-Platform CLI (Windows)

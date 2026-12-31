@@ -3,6 +3,7 @@ name = "nullgate-proto"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 prost.workspace = true

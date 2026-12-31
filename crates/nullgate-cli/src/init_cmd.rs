@@ -69,7 +69,7 @@ impl PolicyPreset {
                 "nullgate mcp-protect --auto --policy {p} --baseline-file ~/.nullgate/mcp-baselines.json"
             ),
             Self::Gateway | Self::Prod | Self::Enterprise | Self::Default => {
-                format!("nullgate proxy --policy {p} --listen 127.0.0.1:8080")
+                format!("nullgate proxy --bind 127.0.0.1:8080 --policy {p}")
             }
         }
     }

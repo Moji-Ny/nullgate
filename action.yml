@@ -34,7 +34,7 @@ inputs:
     required: false
     default: ""
   version:
-    description: "NullGate release tag to install (e.g. v5.2.0 or latest)"
+    description: "NullGate release tag to install (e.g. v5.3.0 or latest)"
     required: false
     default: "latest"
 

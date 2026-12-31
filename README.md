@@ -74,29 +74,23 @@ brew install --formula https://github.com/Moji-Ny/nullgate/releases/latest/downl
 scoop install https://github.com/Moji-Ny/nullgate/releases/latest/download/nullgate.json
 ```
 
-### Initialize a Policy, Audit & Protect Local + Remote MCP Servers
+### Initialize, Audit & Protect Local + Remote MCP Clients
 ```bash
-# 0. Create a validated nullgate.yaml interactively (or with --preset mcp-dev)
+# 1. Create a validated nullgate.yaml interactively (or choose a preset)
 nullgate init --preset mcp-dev --output nullgate.yaml
 
-# 1. Auto-discover and live-audit local stdio + remote HTTP/SSE MCP configs
+# 2. Auto-discover and live-audit local stdio + remote HTTP/SSE MCP configs
 nullgate mcp-audit --auto --live
 
-# 1b. Live-audit a specific remote Streamable HTTP or SSE MCP server directly
+# 3. Live-audit a specific remote Streamable HTTP or SSE MCP server directly
 nullgate mcp-audit --url https://mcp.example.com/mcp --header "Authorization: Bearer $MCP_TOKEN"
-```
 
-### Audit & Protect All Local MCP Clients in Seconds
-```bash
-# 1. Auto-discover and audit all local MCP configs (+ live tool probing)
-nullgate mcp-audit --auto --live
-
-# 2. Export SARIF 2.1.0 report for GitHub Security Tab / CI gates
+# 4. Export SARIF 2.1.0 report for GitHub Security Tab / CI gates
 nullgate mcp-audit --auto --format sarif --fail-on high > nullgate-mcp.sarif
 
-# 3. One-click protection across all discovered MCP clients (with .nullgate.bak backup)
+# 5. One-click protection across all discovered MCP clients (with .nullgate.bak backup)
 nullgate mcp-protect --auto \
-  --policy policies/mcp-stdio-dev.yaml \
+  --policy nullgate.yaml \
   --baseline-file ~/.nullgate/mcp-baselines.json \
   --telemetry-url http://127.0.0.1:8080
 ```

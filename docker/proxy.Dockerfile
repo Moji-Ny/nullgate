@@ -23,10 +23,10 @@ RUN mkdir -p crates/nullgate-proto/src crates/nullgate-core/src crates/nullgate-
 COPY crates ./crates
 
 RUN cargo clean --release -p nullgate-proto -p nullgate-core -p nullgate-proxy -p nullgate-cli \
-    && rm -f target/release/nullgate target/release/nullgate-cli \
+    && rm -f target/release/nullgate \
     && find crates -type f -name '*.rs' -exec touch {} + \
     && cargo build --release -p nullgate-cli \
-    && (cp target/release/nullgate-cli /usr/local/bin/nullgate || cp target/release/nullgate /usr/local/bin/nullgate) \
+    && cp target/release/nullgate /usr/local/bin/nullgate \
     && strip /usr/local/bin/nullgate \
     && /usr/local/bin/nullgate --help | grep -q "proxy"
 

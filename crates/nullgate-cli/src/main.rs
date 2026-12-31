@@ -86,9 +86,9 @@ enum Commands {
     },
     /// Wrap a local stdio MCP server (Cursor, Claude Code, Windsurf) behind NullGate firewall
     McpWrap(mcp_wrap::McpWrapArgs),
-    /// Automatically wrap or unwrap stdio MCP servers inside Cursor / Claude Code / Claude Desktop JSON configs
+    /// Automatically wrap or unwrap local stdio MCP servers across client configs (--config or --auto)
     McpProtect(mcp_protect::McpProtectArgs),
-    /// Audit MCP client configs and live stdio servers for poisoning, secrets, and Lethal Trifecta risks
+    /// Audit MCP client configs and live stdio or remote HTTP/SSE servers for poisoning, secrets, and Lethal Trifecta risks
     McpAudit(mcp_audit::McpAuditArgs),
     /// Initialize a validated NullGate YAML policy file from built-in presets
     Init(init_cmd::InitArgs),
