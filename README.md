@@ -44,7 +44,7 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 ### 6. Cross-Platform MCP Security Auditor (`nullgate mcp-audit`) & Auto-Discovery (`--auto`)
 - **Works With Any MCP Client & OS (Linux, macOS, Windows):** Protocol-native JSON-RPC 2.0 protection works with Cursor, Claude Code, Claude Desktop, VS Code, Windsurf, Cline, Zed, JetBrains AI, LangChain, CrewAI, or custom agents—via `--auto` discovery or any custom `--config <path>`.
 - **Static + Live Security Scanner (`nullgate mcp-audit`):** Grades MCP setups from **A to F**, catching unprotected `stdio` servers (`NG-AUDIT-001`), hardcoded secrets in `env`/`args` (`NG-AUDIT-002`), unencrypted `http://` endpoints (`NG-AUDIT-003`), overbroad filesystem paths (`NG-AUDIT-004`), unpinned `npx`/`uvx` packages (`NG-AUDIT-005`), live poisoned/denied tools (`NG-MCP-001`..`005`), and cross-server **Lethal Trifecta** chains (`NG-AUDIT-006`).
-- **CI/CD & GitHub Security Tab Native:** Outputs human-readable reports, `JSON`, or **SARIF 2.1.0** (`--format sarif --fail-on high`) and ships a reusable GitHub Action (`Moji-Ny/nullgate@v5.2.0`).
+- **CI/CD & GitHub Security Tab Native:** Outputs human-readable reports, `JSON`, or **SARIF 2.1.0** (`--format sarif --fail-on high`) and ships a reusable GitHub Action (`Moji-Ny/nullgate@v5.2.1`).
 
 ## Quick Start
 
@@ -76,7 +76,7 @@ nullgate mcp-protect --auto \
 
 Or add NullGate directly to your GitHub Actions workflow:
 ```yaml
-- uses: Moji-Ny/nullgate@v5.2.0
+- uses: Moji-Ny/nullgate@v5.2.1
   with:
     auto: "true"
     fail-on: "high"

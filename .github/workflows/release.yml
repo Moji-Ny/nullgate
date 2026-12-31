@@ -27,12 +27,12 @@ jobs:
             asset: nullgate-linux-aarch64
             ext: tar.gz
             bin: nullgate
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             asset: nullgate-macos-aarch64
             ext: tar.gz
             bin: nullgate
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
             asset: nullgate-macos-x86_64
             ext: tar.gz
