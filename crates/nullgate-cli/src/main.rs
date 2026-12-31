@@ -1,3 +1,6 @@
+mod mcp_protect;
+mod mcp_wrap;
+
 use clap::{Parser, Subcommand};
 use nullgate_core::{
     Edition, PolicyConfig, derive_ed25519_public_key_hex, parse_payload, sha256_hex,
@@ -79,6 +82,10 @@ enum Commands {
         #[arg(long)]
         audit_log: Option<PathBuf>,
     },
+    /// Wrap a local stdio MCP server (Cursor, Claude Code, Windsurf) behind NullGate firewall
+    McpWrap(mcp_wrap::McpWrapArgs),
+    /// Automatically wrap or unwrap stdio MCP servers inside Cursor / Claude Code / Claude Desktop JSON configs
+    McpProtect(mcp_protect::McpProtectArgs),
 }
 
 fn generate_random_hex(byte_len: usize) -> Result<String, std::io::Error> {
@@ -278,6 +285,7 @@ fn run_benchmark(cfg: &PolicyConfig, iterations: usize) -> Value {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
@@ -398,6 +406,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let cfg = PolicyConfig::from_yaml_file(&policy)?;
             nullgate_proxy::serve(bind, upstream, cfg, Some(policy), audit_log).await?;
+        }
+        Commands::McpWrap(args) => {
+            mcp_wrap::run_mcp_wrap_command(args)
+                .await
+                .map_err(|e| e as Box<dyn std::error::Error>)?;
+        }
+        Commands::McpProtect(args) => {
+            mcp_protect::run_mcp_protect_command(args)
+                .map_err(|e| e as Box<dyn std::error::Error>)?;
         }
     }
     Ok(())

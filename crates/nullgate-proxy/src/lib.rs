@@ -1882,6 +1882,189 @@ async fn telemetry_events_handler(
     Json(json!({ "events": events })).into_response()
 }
 
+
+#[derive(Debug, serde::Deserialize)]
+struct IngestFirewallEventPayload {
+    #[serde(default)]
+    ts_unix: Option<u64>,
+    #[serde(default)]
+    stage: Option<String>,
+    #[serde(default)]
+    method: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    tenant_id: Option<String>,
+    #[serde(default)]
+    route: Option<String>,
+    #[serde(default)]
+    upstream: Option<String>,
+    #[serde(default)]
+    verdict: Option<String>,
+    #[serde(default)]
+    escalated: Option<String>,
+    #[serde(default)]
+    risk_score: f32,
+    #[serde(default)]
+    latency_us: u64,
+    #[serde(default)]
+    rule_ids: Vec<String>,
+    #[serde(default)]
+    prompt_tokens: u64,
+    #[serde(default)]
+    completion_tokens: u64,
+    #[serde(default)]
+    total_tokens: u64,
+    #[serde(default)]
+    cost_usd: f64,
+}
+
+fn parse_ingested_verdict(raw: &str) -> Verdict {
+    let trimmed = raw.trim();
+    if let Ok(v) = serde_json::from_value::<Verdict>(Value::String(trimmed.to_string())) {
+        return v;
+    }
+    if let Ok(v) =
+        serde_json::from_value::<Verdict>(Value::String(trimmed.to_ascii_uppercase()))
+    {
+        return v;
+    }
+    if let Ok(v) =
+        serde_json::from_value::<Verdict>(Value::String(trimmed.to_ascii_lowercase()))
+    {
+        return v;
+    }
+    let mut chars = trimmed.chars();
+    if let Some(first) = chars.next() {
+        let pascal = format!(
+            "{}{}",
+            first.to_ascii_uppercase(),
+            chars.as_str().to_ascii_lowercase()
+        );
+        if let Ok(v) = serde_json::from_value::<Verdict>(Value::String(pascal)) {
+            return v;
+        }
+    }
+    if trimmed.eq_ignore_ascii_case("block") {
+        Verdict::Block
+    } else {
+        Verdict::Allow
+    }
+}
+
+impl IngestFirewallEventPayload {
+    fn into_audit_event(self, now_unix: u64) -> AuditEvent {
+        AuditEvent {
+            ts_unix: self.ts_unix.unwrap_or(now_unix),
+            stage: self.stage.unwrap_or_else(|| "mcp_stdio".to_string()),
+            method: self.method.unwrap_or_else(|| "POST".to_string()),
+            path: self.path.unwrap_or_else(|| "/mcp/stdio".to_string()),
+            provider: self.provider.unwrap_or_else(|| "mcp-stdio".to_string()),
+            model: self.model.unwrap_or_default(),
+            tenant_id: self
+                .tenant_id
+                .unwrap_or_else(|| "local-stdio".to_string()),
+            route: self.route.unwrap_or_else(|| "mcp-wrap".to_string()),
+            upstream: self.upstream.unwrap_or_else(|| "stdio".to_string()),
+            verdict: parse_ingested_verdict(self.verdict.as_deref().unwrap_or("allow")),
+            escalated: self.escalated.unwrap_or_else(|| "none".to_string()),
+            risk_score: self.risk_score,
+            latency_us: self.latency_us,
+            rule_ids: self.rule_ids,
+            prompt_tokens: self.prompt_tokens,
+            completion_tokens: self.completion_tokens,
+            total_tokens: self.total_tokens,
+            cost_usd: self.cost_usd,
+        }
+    }
+}
+
+async fn ingest_telemetry_event_handler(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let runtime = state.current_runtime();
+    if let Some(unauth) = require_admin_access(&runtime.policy, &headers, None) {
+        return unauth;
+    }
+
+    let raw_items: Vec<Value> = if let Some(arr) = body.as_array() {
+        arr.clone()
+    } else if let Some(arr) = body.get("events").and_then(Value::as_array) {
+        arr.clone()
+    } else if body.is_object() {
+        vec![body]
+    } else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "expected JSON event object, array, or {'events': [...]}" })),
+        )
+            .into_response();
+    };
+
+    if raw_items.is_empty() || raw_items.len() > 256 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "events batch size must be between 1 and 256" })),
+        )
+            .into_response();
+    }
+
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+
+    let mut events = Vec::with_capacity(raw_items.len());
+    for item in raw_items {
+        match serde_json::from_value::<IngestFirewallEventPayload>(item) {
+            Ok(payload) => events.push(payload.into_audit_event(now_unix)),
+            Err(err) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": format!("invalid telemetry event payload: {err}") })),
+                )
+                    .into_response();
+            }
+        }
+    }
+
+    let Some(store) = state.sqlite_store.clone() else {
+        return (
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "status": "ignored",
+                "count": 0,
+                "reason": "sqlite telemetry store is disabled"
+            })),
+        )
+            .into_response();
+    };
+
+    let inserted = events.len();
+    match tokio::task::spawn_blocking(move || store.insert_firewall_events_batch(&events)).await {
+        Ok(Ok(())) => (
+            StatusCode::ACCEPTED,
+            Json(json!({ "status": "ingested", "count": inserted })),
+        )
+            .into_response(),
+        Ok(Err(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("failed to persist telemetry events: {err}") })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("telemetry task join error: {err}") })),
+        )
+            .into_response(),
+    }
+}
+
 async fn telemetry_campaigns_handler(
     State(state): State<ProxyState>,
     headers: HeaderMap,
@@ -4125,7 +4308,10 @@ pub fn build_router(state: ProxyState) -> Router {
         .route("/v1/sessions", get(sessions_handler))
         .route("/v1/mcp/baselines", get(mcp_baselines_handler))
         .route("/v1/telemetry/summary", get(telemetry_summary_handler))
-        .route("/v1/telemetry/events", get(telemetry_events_handler))
+        .route(
+            "/v1/telemetry/events",
+            get(telemetry_events_handler).post(ingest_telemetry_event_handler),
+        )
         .route(
             "/v1/telemetry/campaigns",
             get(telemetry_campaigns_handler).post(ingest_campaign_handler),
@@ -5758,6 +5944,99 @@ custom_rules:
         let body: Value = resp.json().await.expect("jsonrpc error");
         assert_eq!(body["id"], 77);
         assert_eq!(body["error"]["data"]["findings"][0]["rule_id"], "NG-MCP-003");
+    }
+
+    #[tokio::test]
+    async fn ingests_external_mcp_stdio_telemetry_events_into_sqlite() {
+        let db_path = std::env::temp_dir().join(format!(
+            "nullgate-stdio-ingest-test-{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&db_path);
+
+        let state = ProxyState::new(
+            "http://127.0.0.1:9".to_string(),
+            PolicyConfig::default_strict(),
+        )
+        .with_sqlite_db(Some(db_path.clone()));
+        let proxy_addr = spawn_router(build_router(state)).await;
+        let client = reqwest::Client::new();
+
+        let single_resp = client
+            .post(format!("http://{proxy_addr}/v1/telemetry/events"))
+            .json(&json!({
+                "stage": "mcp_stdio_request",
+                "method": "tools/call",
+                "path": "/mcp/stdio/demo-fs/read_doc",
+                "provider": "mcp-stdio",
+                "model": "read_doc",
+                "tenant_id": "stdio:demo-fs",
+                "route": "mcp-wrap",
+                "upstream": "demo-fs",
+                "verdict": "block",
+                "risk_score": 0.96,
+                "latency_us": 42,
+                "rule_ids": ["NG-MCP-002"]
+            }))
+            .send()
+            .await
+            .expect("ingest single stdio event");
+        assert_eq!(single_resp.status(), StatusCode::ACCEPTED);
+        let single_body: Value = single_resp.json().await.expect("json");
+        assert_eq!(single_body["status"], "ingested");
+        assert_eq!(single_body["count"], 1);
+
+        let batch_resp = client
+            .post(format!("http://{proxy_addr}/v1/telemetry/events"))
+            .json(&json!({
+                "events": [{
+                    "stage": "mcp_stdio_request",
+                    "method": "tools/call",
+                    "path": "/mcp/stdio/demo-fs/read_doc",
+                    "provider": "mcp-stdio",
+                    "model": "read_doc",
+                    "tenant_id": "stdio:demo-fs",
+                    "route": "mcp-wrap",
+                    "upstream": "demo-fs",
+                    "verdict": "allow",
+                    "risk_score": 0.0,
+                    "latency_us": 18,
+                    "rule_ids": []
+                }]
+            }))
+            .send()
+            .await
+            .expect("ingest batch stdio event");
+        assert_eq!(batch_resp.status(), StatusCode::ACCEPTED);
+        let batch_body: Value = batch_resp.json().await.expect("json");
+        assert_eq!(batch_body["count"], 1);
+
+        let list_resp = client
+            .get(format!(
+                "http://{proxy_addr}/v1/telemetry/events?provider=mcp-stdio&limit=10"
+            ))
+            .send()
+            .await
+            .expect("query stdio events");
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let list_body: Value = list_resp.json().await.expect("json");
+        let events = list_body["events"].as_array().expect("events array");
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().any(|e| {
+            e["provider"] == "mcp-stdio"
+                && e["upstream"] == "demo-fs"
+                && e["verdict"]
+                    .as_str()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("block"))
+        }));
+        assert!(events.iter().any(|e| {
+            e["provider"] == "mcp-stdio"
+                && e["verdict"]
+                    .as_str()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("allow"))
+        }));
+
+        let _ = std::fs::remove_file(&db_path);
     }
 
     #[tokio::test]
