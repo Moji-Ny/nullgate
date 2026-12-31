@@ -1,0 +1,68 @@
+version: "1.0"
+name: strict-mcp-gateway
+mode: enforce
+rules:
+  - id: NG-CORE-001
+    category: prompt_injection
+    action: BLOCK
+  - id: NG-CORE-002
+    category: secret_exfiltration
+    action: BLOCK
+  - id: NG-CORE-003
+    category: tool_abuse
+    action: BLOCK
+  - id: NG-CORE-004
+    category: delimiter_injection
+    action: AUDIT
+  - id: NG-CORE-005
+    category: indirect_prompt_injection
+    action: BLOCK
+  - id: NG-MCP-001
+    category: mcp_tool_denied
+    action: BLOCK
+  - id: NG-MCP-002
+    category: mcp_dangerous_argument
+    action: BLOCK
+  - id: NG-MCP-003
+    category: mcp_tool_poisoning
+    action: BLOCK
+  - id: NG-MCP-004
+    category: mcp_tool_rug_pull
+    action: BLOCK
+  - id: NG-MCP-005
+    category: mcp_tool_shadowing
+    action: BLOCK
+escalation:
+  grpc_endpoint: "http://127.0.0.1:50051"
+  threshold: 0.45
+  timeout_ms: 1500
+mcp:
+  allow_tools:
+    - "read_*"
+    - "search_*"
+    - "list_*"
+    - "get_*"
+  deny_tools:
+    - "shell*"
+    - "exec_*"
+    - "bash*"
+    - "run_command"
+    - "eval*"
+    - "raw_shell*"
+    - "*_secret"
+  forbidden_arg_keys:
+    - "__proto__"
+    - "constructor"
+    - "prototype"
+    - "raw_shell"
+    - "sudo"
+  allowed_path_prefixes:
+    - "/workspace/"
+  blocked_arg_patterns: []
+  max_description_chars: 768
+  max_arg_value_chars: 2048
+  max_arg_depth: 6
+  block_poisoned_tools: true
+  block_rug_pull: true
+  block_tool_shadowing: true
+  pinned_hashes: {}

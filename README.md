@@ -14,7 +14,7 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 | **P95 Latency** | **3.21 µs** |
 | **P99 Latency** | **3.41 µs** |
 
-## Core Architecture & Capabilities (v5.2)
+## Core Architecture & Capabilities (v5.3)
 
 ### 1. Horizontal Enterprise Clustering (PostgreSQL + Redis)
 - **Distributed Redis State (`RedisStateStore`):** Synchronizes sliding-window RPM rate limits (atomic Lua `ZSET`), daily tenant USD/token budgets (atomic Lua `Hash`), and cross-node agentic session taint/Crescendo risk across all replicas, with `redis://` / `rediss://` TLS and configurable fail-closed/fail-open error handling (`NG-CLUSTER-001`).
@@ -44,7 +44,12 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 ### 6. Cross-Platform MCP Security Auditor (`nullgate mcp-audit`) & Auto-Discovery (`--auto`)
 - **Works With Any MCP Client & OS (Linux, macOS, Windows):** Protocol-native JSON-RPC 2.0 protection works with Cursor, Claude Code, Claude Desktop, VS Code, Windsurf, Cline, Zed, JetBrains AI, LangChain, CrewAI, or custom agents—via `--auto` discovery or any custom `--config <path>`.
 - **Static + Live Security Scanner (`nullgate mcp-audit`):** Grades MCP setups from **A to F**, catching unprotected `stdio` servers (`NG-AUDIT-001`), hardcoded secrets in `env`/`args` (`NG-AUDIT-002`), unencrypted `http://` endpoints (`NG-AUDIT-003`), overbroad filesystem paths (`NG-AUDIT-004`), unpinned `npx`/`uvx` packages (`NG-AUDIT-005`), live poisoned/denied tools (`NG-MCP-001`..`005`), and cross-server **Lethal Trifecta** chains (`NG-AUDIT-006`).
-- **CI/CD & GitHub Security Tab Native:** Outputs human-readable reports, `JSON`, or **SARIF 2.1.0** (`--format sarif --fail-on high`) and ships a reusable GitHub Action (`Moji-Ny/nullgate@v5.2.1`).
+- **CI/CD & GitHub Security Tab Native:** Outputs human-readable reports, `JSON`, or **SARIF 2.1.0** (`--format sarif --fail-on high`) and ships a reusable GitHub Action (`Moji-Ny/nullgate@v5.3.0`).
+
+### 7. Guided Policy Setup (`nullgate init`), Remote HTTP/SSE Live Auditing & Native Package Managers
+- **Interactive & Non-Interactive Policy Wizard (`nullgate init`):** Generates schema-validated `nullgate.yaml` policies from 6 curated presets (`mcp-dev`, `mcp-strict`, `gateway`, `prod`, `enterprise`, `default`) bundled directly inside the CLI binary.
+- **Live Remote MCP Auditing (`Streamable HTTP` + `Legacy SSE`):** `nullgate mcp-audit --url <endpoint>` and `mcp-audit --auto --live` probe both local `stdio` and remote HTTP/SSE servers (`url`, `serverUrl`, `httpUrl`), inspect auth headers for hardcoded secrets, and detect cross-server **Lethal Trifecta** chains.
+- **Expanded Client Auto-Discovery & Native Distribution:** `--auto` discovers **Cursor, Claude Code, Claude Desktop, VS Code, Windsurf, Cline, Roo Code, and Amazon Q** across Linux, macOS, and Windows, while every release auto-publishes **Homebrew (`nullgate.rb`)** and **Scoop (`nullgate.json`)** manifests alongside signed SHA-256 archives.
 
 ## Quick Start
 
@@ -57,6 +62,28 @@ curl -fsSL https://raw.githubusercontent.com/Moji-Ny/nullgate/main/scripts/insta
 ```powershell
 # Windows (PowerShell)
 irm https://raw.githubusercontent.com/Moji-Ny/nullgate/main/scripts/install.ps1 | iex
+```
+
+```bash
+# Homebrew (macOS & Linux)
+brew install --formula https://github.com/Moji-Ny/nullgate/releases/latest/download/nullgate.rb
+```
+
+```powershell
+# Scoop (Windows)
+scoop install https://github.com/Moji-Ny/nullgate/releases/latest/download/nullgate.json
+```
+
+### Initialize a Policy, Audit & Protect Local + Remote MCP Servers
+```bash
+# 0. Create a validated nullgate.yaml interactively (or with --preset mcp-dev)
+nullgate init --preset mcp-dev --output nullgate.yaml
+
+# 1. Auto-discover and live-audit local stdio + remote HTTP/SSE MCP configs
+nullgate mcp-audit --auto --live
+
+# 1b. Live-audit a specific remote Streamable HTTP or SSE MCP server directly
+nullgate mcp-audit --url https://mcp.example.com/mcp --header "Authorization: Bearer $MCP_TOKEN"
 ```
 
 ### Audit & Protect All Local MCP Clients in Seconds
@@ -76,7 +103,7 @@ nullgate mcp-protect --auto \
 
 Or add NullGate directly to your GitHub Actions workflow:
 ```yaml
-- uses: Moji-Ny/nullgate@v5.2.1
+- uses: Moji-Ny/nullgate@v5.3.0
   with:
     auto: "true"
     fail-on: "high"
