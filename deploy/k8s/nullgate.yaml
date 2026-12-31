@@ -1,0 +1,209 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nullgate
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nullgate-secrets
+  namespace: nullgate
+type: Opaque
+stringData:
+  NULLGATE_ADMIN_TOKEN: "replace-with-strong-admin-token"
+  OPENAI_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  GEMINI_API_KEY: ""
+  NULLGATE_POSTGRES_URL: ""
+  NULLGATE_REDIS_URL: ""
+  NULLGATE_LICENSE_PUBLIC_KEY: ""
+  NULLGATE_LICENSE_KEY: ""
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nullgate-judge
+  namespace: nullgate
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nullgate-judge
+  template:
+    metadata:
+      labels:
+        app: nullgate-judge
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: judge
+          image: ghcr.io/moji-ny/nullgate-judge:v5.0.0
+          ports:
+            - containerPort: 50051
+              name: grpc
+          env:
+            - name: NULLGATE_JUDGE_BIND
+              value: "0.0.0.0:50051"
+            - name: NULLGATE_JUDGE_PROVIDER
+              value: "heuristic"
+          readinessProbe:
+            tcpSocket:
+              port: 50051
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 50051
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nullgate-judge
+  namespace: nullgate
+spec:
+  selector:
+    app: nullgate-judge
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: 50051
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nullgate-proxy
+  namespace: nullgate
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nullgate-proxy
+  template:
+    metadata:
+      labels:
+        app: nullgate-proxy
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: proxy
+          image: ghcr.io/moji-ny/nullgate-proxy:v5.0.0
+          args:
+            - "proxy"
+            - "--bind"
+            - "0.0.0.0:8080"
+            - "--policy"
+            - "/etc/nullgate/policies/universal-gateway.yaml"
+            - "--audit-log"
+            - "/var/lib/nullgate/firewall-audit.jsonl"
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - secretRef:
+                name: nullgate-secrets
+          env:
+            - name: RUST_LOG
+              value: "info"
+            - name: NULLGATE_GRPC_ENDPOINT
+              value: "http://nullgate-judge:50051"
+            - name: NULLGATE_NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NULLGATE_DB_PATH
+              value: "/var/lib/nullgate/nullgate.db"
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/nullgate
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nullgate-proxy
+  namespace: nullgate
+spec:
+  selector:
+    app: nullgate-proxy
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nullgate-proxy-hpa
+  namespace: nullgate
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nullgate-proxy
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

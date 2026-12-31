@@ -1,0 +1,19 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Python / uv
+python/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+*.egg-info/
+
+# Env & Local Artifacts
+.env
+.env.local
+*.log
+python/src/nullgate/v1/*_pb2*.py
+/reports/
+/playbooks/generated/
+HANDOFF.md

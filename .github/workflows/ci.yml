@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, Proto, Rust & Python Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends protobuf-compiler
+
+      - name: Setup Buf
+        uses: bufbuild/buf-setup-action@v1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Setup uv & Python 3.13
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Sync Python dev environment
+        working-directory: python
+        run: uv sync --dev
+
+      - name: Generate Python gRPC stubs & lint proto
+        run: |
+          mkdir -p python/src/nullgate/v1
+          touch python/src/nullgate/__init__.py python/src/nullgate/v1/__init__.py
+          (cd python && uv run python -m grpc_tools.protoc -I ../proto --python_out=src --grpc_python_out=src ../proto/nullgate/v1/inspection.proto)
+          buf lint
+
+      - name: Rust Clippy & Tests
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Python Ruff & Pytest
+        working-directory: python
+        run: |
+          uv run ruff check .
+          uv run pytest
+
+      - name: Fast-path benchmark smoke test
+        run: cargo run -p nullgate-cli -- bench --iterations 1000 --policy policies/universal-gateway.yaml
+
+  docker-check:
+    name: Validate Compose & Build Images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate production compose config
+        run: |
+          docker compose -f docker/compose.prod.yaml config --quiet
+          docker compose -f docker/compose.cluster.yaml config --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build proxy image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/proxy.Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build judge image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/judge.Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

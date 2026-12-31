@@ -1,0 +1,22 @@
+{
+  "name": "@nullgate/sdk",
+  "version": "5.0.0",
+  "description": "Zero-dependency TypeScript SDK for the NullGate Universal AI Security & FinOps Gateway",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src", "README.md"],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "license": "Apache-2.0"
+}

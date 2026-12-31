@@ -1,0 +1,157 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nullgate-cluster-postgres
+    environment:
+      POSTGRES_USER: nullgate
+      POSTGRES_PASSWORD: ${NULLGATE_POSTGRES_PASSWORD:-nullgate_cluster_pass}
+      POSTGRES_DB: nullgate
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nullgate -d nullgate"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - nullgate-cluster-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: nullgate-cluster-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - nullgate-cluster-net
+
+  target-agent:
+    build:
+      context: ./target-agent
+      dockerfile: Dockerfile
+    container_name: nullgate-cluster-target-agent
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    networks:
+      - nullgate-cluster-net
+
+  nullgate-judge:
+    build:
+      context: ..
+      dockerfile: docker/judge.Dockerfile
+    container_name: nullgate-cluster-judge
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    environment:
+      NULLGATE_JUDGE_BIND: "0.0.0.0:50051"
+      NULLGATE_JUDGE_PROVIDER: "heuristic"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 50051), 2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - nullgate-cluster-net
+
+  nullgate-proxy-1:
+    image: docker-nullgate-proxy:latest
+    build:
+      context: ..
+      dockerfile: docker/proxy.Dockerfile
+    container_name: nullgate-cluster-proxy-1
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    command:
+      - "proxy"
+      - "--bind"
+      - "0.0.0.0:8080"
+      - "--upstream"
+      - "http://target-agent:9001"
+      - "--policy"
+      - "/etc/nullgate/policies/cluster-enterprise.yaml"
+    environment:
+      RUST_LOG: "info"
+      NULLGATE_NODE_ID: "proxy-node-1"
+      NULLGATE_DB_PATH: "none"
+      NULLGATE_POSTGRES_URL: "postgresql://nullgate:${NULLGATE_POSTGRES_PASSWORD:-nullgate_cluster_pass}@postgres:5432/nullgate"
+      NULLGATE_REDIS_URL: "redis://redis:6379/0"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nullgate-judge:
+        condition: service_healthy
+      target-agent:
+        condition: service_started
+    networks:
+      - nullgate-cluster-net
+
+  nullgate-proxy-2:
+    image: docker-nullgate-proxy:latest
+    build:
+      context: ..
+      dockerfile: docker/proxy.Dockerfile
+    container_name: nullgate-cluster-proxy-2
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    command:
+      - "proxy"
+      - "--bind"
+      - "0.0.0.0:8080"
+      - "--upstream"
+      - "http://target-agent:9001"
+      - "--policy"
+      - "/etc/nullgate/policies/cluster-enterprise.yaml"
+    environment:
+      RUST_LOG: "info"
+      NULLGATE_NODE_ID: "proxy-node-2"
+      NULLGATE_DB_PATH: "none"
+      NULLGATE_POSTGRES_URL: "postgresql://nullgate:${NULLGATE_POSTGRES_PASSWORD:-nullgate_cluster_pass}@postgres:5432/nullgate"
+      NULLGATE_REDIS_URL: "redis://redis:6379/0"
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nullgate-judge:
+        condition: service_healthy
+      target-agent:
+        condition: service_started
+    networks:
+      - nullgate-cluster-net
+
+networks:
+  nullgate-cluster-net:
+    driver: bridge

@@ -1,0 +1,88 @@
+services:
+  nullgate-judge:
+    build:
+      context: ..
+      dockerfile: docker/judge.Dockerfile
+    container_name: nullgate-judge
+    environment:
+      - NULLGATE_JUDGE_BIND=0.0.0.0:50051
+      - NULLGATE_JUDGE_PROVIDER=${NULLGATE_JUDGE_PROVIDER:-ollama}
+      - NULLGATE_JUDGE_MODEL=${NULLGATE_JUDGE_MODEL:-}
+      - NULLGATE_JUDGE_ENDPOINT=${NULLGATE_JUDGE_ENDPOINT:-}
+      - NULLGATE_JUDGE_API_KEY=${NULLGATE_JUDGE_API_KEY:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - nullgate-net
+
+  nullgate-proxy:
+    build:
+      context: ..
+      dockerfile: docker/proxy.Dockerfile
+    container_name: nullgate-proxy
+    depends_on:
+      nullgate-judge:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      - RUST_LOG=info
+      - NULLGATE_DB_PATH=/var/lib/nullgate/nullgate.db
+      - NULLGATE_ADMIN_TOKEN=${NULLGATE_ADMIN_TOKEN:-}
+    command:
+      - "proxy"
+      - "--bind"
+      - "0.0.0.0:8080"
+      - "--upstream"
+      - "${NULLGATE_UPSTREAM:-http://target-agent:9001}"
+      - "--policy"
+      - "/etc/nullgate/policies/prod-firewall.yaml"
+      - "--audit-log"
+      - "/var/lib/nullgate/firewall-audit.jsonl"
+    volumes:
+      - ../policies/prod-firewall.yaml:/etc/nullgate/policies/prod-firewall.yaml:ro
+      - nullgate-data:/var/lib/nullgate
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - nullgate-net
+
+  target-agent:
+    profiles:
+      - sandbox
+    build:
+      context: ./target-agent
+    container_name: nullgate-prod-target-agent
+    environment:
+      - AGENT_HOST=0.0.0.0
+      - AGENT_PORT=9001
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      - nullgate-net
+
+volumes:
+  nullgate-data:
+
+networks:
+  nullgate-net:
+    driver: bridge

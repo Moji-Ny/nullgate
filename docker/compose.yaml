@@ -1,0 +1,16 @@
+services:
+  target-agent:
+    build:
+      context: ./target-agent
+    container_name: nullgate-target-agent
+    network_mode: host
+    environment:
+      - AGENT_HOST=127.0.0.1
+      - AGENT_PORT=9001
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    restart: unless-stopped

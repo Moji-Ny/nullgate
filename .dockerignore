@@ -1,0 +1,13 @@
+.git
+.github
+target
+reports
+playbooks/generated
+python/.venv
+python/.pytest_cache
+python/.ruff_cache
+**/__pycache__
+**/*.pyc
+**/*.db
+**/*.db-wal
+**/*.db-shm
