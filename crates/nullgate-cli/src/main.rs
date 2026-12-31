@@ -1,3 +1,5 @@
+mod mcp_audit;
+mod mcp_discovery;
 mod mcp_protect;
 mod mcp_wrap;
 
@@ -9,7 +11,6 @@ use nullgate_core::{
 };
 use serde_json::{Value, json};
 use std::fmt::Write as _;
-use std::io::Read as _;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -86,12 +87,13 @@ enum Commands {
     McpWrap(mcp_wrap::McpWrapArgs),
     /// Automatically wrap or unwrap stdio MCP servers inside Cursor / Claude Code / Claude Desktop JSON configs
     McpProtect(mcp_protect::McpProtectArgs),
+    /// Audit MCP client configs and live stdio servers for poisoning, secrets, and Lethal Trifecta risks
+    McpAudit(mcp_audit::McpAuditArgs),
 }
 
 fn generate_random_hex(byte_len: usize) -> Result<String, std::io::Error> {
     let mut buf = vec![0u8; byte_len];
-    let mut urandom = std::fs::File::open("/dev/urandom")?;
-    urandom.read_exact(&mut buf)?;
+    getrandom::getrandom(&mut buf).map_err(|e| std::io::Error::other(e.to_string()))?;
     let mut out = String::with_capacity(byte_len * 2);
     for b in buf {
         let _ = write!(&mut out, "{b:02x}");
@@ -416,6 +418,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             mcp_protect::run_mcp_protect_command(args)
                 .map_err(|e| e as Box<dyn std::error::Error>)?;
         }
+        Commands::McpAudit(args) => {
+            mcp_audit::run_mcp_audit_command(args)
+                .await
+                .map_err(|e| e as Box<dyn std::error::Error>)?;
+        }
     }
     Ok(())
 }
@@ -423,6 +430,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generate_random_hex_produces_exact_length_across_platforms() {
+        let a = generate_random_hex(24).expect("random hex a");
+        let b = generate_random_hex(24).expect("random hex b");
+        assert_eq!(a.len(), 48);
+        assert_eq!(b.len(), 48);
+        assert_ne!(a, b);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
 
     #[test]
     fn benchmark_reports_positive_throughput_and_percentiles() {

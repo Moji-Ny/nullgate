@@ -1,3 +1,4 @@
+use crate::mcp_discovery::discover_mcp_configs;
 use clap::Args;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -7,7 +8,11 @@ use std::path::{Path, PathBuf};
 pub struct McpProtectArgs {
     /// Path to MCP client config JSON (.cursor/mcp.json, .mcp.json, claude_desktop_config.json)
     #[arg(long)]
-    pub config: PathBuf,
+    pub config: Option<PathBuf>,
+
+    /// Auto-discover and protect all local MCP client configs across Linux, macOS, and Windows
+    #[arg(long, default_value_t = false)]
+    pub auto: bool,
 
     /// Optional NullGate policy YAML path to embed in wrapped server arguments
     #[arg(long)]
@@ -268,6 +273,10 @@ fn atomic_write_json(
     tmp_os.push(".nullgate.tmp");
     let tmp_path = PathBuf::from(tmp_os);
     std::fs::write(&tmp_path, formatted)?;
+    #[cfg(windows)]
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
     std::fs::rename(&tmp_path, path)?;
     Ok(())
 }
@@ -275,12 +284,25 @@ fn atomic_write_json(
 pub fn run_mcp_protect_command(
     args: McpProtectArgs,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if !args.config.exists() {
-        return Err(format!("MCP config file not found: {}", args.config.display()).into());
+    let mut targets: Vec<PathBuf> = Vec::new();
+    if let Some(cfg) = args.config {
+        if !cfg.exists() {
+            return Err(format!("MCP config file not found: {}", cfg.display()).into());
+        }
+        targets.push(cfg);
     }
-
-    let raw = std::fs::read_to_string(&args.config)?;
-    let mut doc: Value = serde_json::from_str(&raw)?;
+    if args.auto {
+        for d in discover_mcp_configs() {
+            if !targets.contains(&d.path) {
+                targets.push(d.path);
+            }
+        }
+    }
+    if targets.is_empty() {
+        return Err(
+            "no MCP config specified or discovered (pass --config <path> or --auto)".into(),
+        );
+    }
 
     let opts = ProtectOptions {
         nullgate_bin: args.nullgate_bin,
@@ -293,67 +315,82 @@ pub fn run_mcp_protect_command(
         unwrap: args.unwrap,
     };
 
-    let summary = transform_mcp_config(&mut doc, &opts)?;
+    let mut json_results = Vec::new();
+    for config_path in &targets {
+        let raw = std::fs::read_to_string(config_path)?;
+        let mut doc: Value = serde_json::from_str(&raw)?;
+        let summary = transform_mcp_config(&mut doc, &opts)?;
 
-    let mut backup_created: Option<PathBuf> = None;
-    let wrote_file = !args.dry_run && summary.changed_count() > 0;
-    if wrote_file {
-        if !args.no_backup {
-            let bak = backup_path_for(&args.config);
-            std::fs::copy(&args.config, &bak)?;
-            backup_created = Some(bak);
+        let mut backup_created: Option<PathBuf> = None;
+        let wrote_file = !args.dry_run && summary.changed_count() > 0;
+        if wrote_file {
+            if !args.no_backup {
+                let bak = backup_path_for(config_path);
+                std::fs::copy(config_path, &bak)?;
+                backup_created = Some(bak);
+            }
+            atomic_write_json(config_path, &doc)?;
         }
-        atomic_write_json(&args.config, &doc)?;
+
+        if args.json {
+            json_results.push(json!({
+                "config": config_path.display().to_string(),
+                "mode": if opts.unwrap { "unwrap" } else { "wrap" },
+                "dry_run": args.dry_run,
+                "wrote_file": wrote_file,
+                "backup": backup_created.as_ref().map(|p| p.display().to_string()),
+                "container_key": summary.container_key,
+                "wrapped": summary.wrapped,
+                "unwrapped": summary.unwrapped,
+                "already_wrapped": summary.already_wrapped,
+                "skipped_remote": summary.skipped_remote,
+                "skipped_unfiltered": summary.skipped_unfiltered,
+                "skipped_not_wrapped": summary.skipped_not_wrapped,
+                "preview": if args.dry_run { Some(&doc) } else { None },
+            }));
+        } else {
+            let mode_label = if opts.unwrap { "Unwrap" } else { "Protect" };
+            println!("NullGate MCP Config {mode_label}");
+            println!("  Config:          {}", config_path.display());
+            if let Some(bak) = backup_created {
+                println!("  Backup:          {}", bak.display());
+            }
+            if !summary.wrapped.is_empty() {
+                println!("  Wrapped:         {}", summary.wrapped.join(", "));
+            }
+            if !summary.unwrapped.is_empty() {
+                println!("  Unwrapped:       {}", summary.unwrapped.join(", "));
+            }
+            if !summary.already_wrapped.is_empty() {
+                println!("  Already wrapped: {}", summary.already_wrapped.join(", "));
+            }
+            if !summary.skipped_remote.is_empty() {
+                println!("  Skipped remote:  {}", summary.skipped_remote.join(", "));
+            }
+            if !summary.skipped_not_wrapped.is_empty() {
+                println!(
+                    "  Not wrapped:     {}",
+                    summary.skipped_not_wrapped.join(", ")
+                );
+            }
+            if args.dry_run {
+                println!("\n--- Dry-run preview ---\n{}", serde_json::to_string_pretty(&doc)?);
+            } else if !wrote_file {
+                println!("  Status:          No changes required.");
+            } else {
+                println!("  Status:          Updated successfully.");
+            }
+        }
     }
 
     if args.json {
-        let out = json!({
-            "config": args.config.display().to_string(),
-            "mode": if opts.unwrap { "unwrap" } else { "wrap" },
-            "dry_run": args.dry_run,
-            "wrote_file": wrote_file,
-            "backup": backup_created.as_ref().map(|p| p.display().to_string()),
-            "container_key": summary.container_key,
-            "wrapped": summary.wrapped,
-            "unwrapped": summary.unwrapped,
-            "already_wrapped": summary.already_wrapped,
-            "skipped_remote": summary.skipped_remote,
-            "skipped_unfiltered": summary.skipped_unfiltered,
-            "skipped_not_wrapped": summary.skipped_not_wrapped,
-            "preview": if args.dry_run { Some(&doc) } else { None },
-        });
-        println!("{}", serde_json::to_string_pretty(&out)?);
-    } else {
-        let mode_label = if opts.unwrap { "Unwrap" } else { "Protect" };
-        println!("NullGate MCP Config {mode_label}");
-        println!("  Config:          {}", args.config.display());
-        if let Some(bak) = backup_created {
-            println!("  Backup:          {}", bak.display());
-        }
-        if !summary.wrapped.is_empty() {
-            println!("  Wrapped:         {}", summary.wrapped.join(", "));
-        }
-        if !summary.unwrapped.is_empty() {
-            println!("  Unwrapped:       {}", summary.unwrapped.join(", "));
-        }
-        if !summary.already_wrapped.is_empty() {
-            println!("  Already wrapped: {}", summary.already_wrapped.join(", "));
-        }
-        if !summary.skipped_remote.is_empty() {
-            println!("  Skipped remote:  {}", summary.skipped_remote.join(", "));
-        }
-        if !summary.skipped_not_wrapped.is_empty() {
-            println!(
-                "  Not wrapped:     {}",
-                summary.skipped_not_wrapped.join(", ")
-            );
-        }
-        if args.dry_run {
-            println!("\n--- Dry-run preview ---\n{}", serde_json::to_string_pretty(&doc)?);
-        } else if !wrote_file {
-            println!("  Status:          No changes required.");
+        if json_results.len() == 1 {
+            println!("{}", serde_json::to_string_pretty(&json_results[0])?);
         } else {
-            println!("  Status:          Updated successfully.");
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "configs": json_results }))?
+            );
         }
     }
 
@@ -478,7 +515,8 @@ mod tests {
         std::fs::write(&cfg_path, &original_text).expect("write temp config");
 
         run_mcp_protect_command(McpProtectArgs {
-            config: cfg_path.clone(),
+            config: Some(cfg_path.clone()),
+            auto: false,
             policy: None,
             baseline_file: None,
             audit_log: None,
@@ -498,7 +536,8 @@ mod tests {
         assert!(!bak_path.exists());
 
         run_mcp_protect_command(McpProtectArgs {
-            config: cfg_path.clone(),
+            config: Some(cfg_path.clone()),
+            auto: false,
             policy: Some(PathBuf::from("policies/mcp-stdio-dev.yaml")),
             baseline_file: None,
             audit_log: None,

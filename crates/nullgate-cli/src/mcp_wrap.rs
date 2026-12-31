@@ -810,6 +810,10 @@ fn save_baselines(
     let payload = serde_json::to_string_pretty(&items)?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, payload)?;
+    #[cfg(windows)]
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
     std::fs::rename(&tmp, path)?;
     Ok(())
 }
@@ -1614,7 +1618,8 @@ for line in sys.stdin:
     sys.stdout.flush()
 "#;
 
-        let mut child = Command::new("python3")
+        let py_bin = if cfg!(windows) { "python" } else { "python3" };
+        let mut child = Command::new(py_bin)
             .args(["-u", "-c", py_server])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

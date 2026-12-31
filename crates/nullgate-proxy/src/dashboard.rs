@@ -293,6 +293,7 @@ pub const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
             <option value="openai">openai</option>
             <option value="ollama">ollama</option>
             <option value="bedrock">bedrock</option>
+            <option value="mcp-stdio">mcp-stdio</option>
             <option value="cohere">cohere</option>
             <option value="mcp">mcp</option>
             <option value="generic">generic</option>

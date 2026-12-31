@@ -14,7 +14,7 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 | **P95 Latency** | **3.21 µs** |
 | **P99 Latency** | **3.41 µs** |
 
-## Core Architecture & Capabilities (v5.1)
+## Core Architecture & Capabilities (v5.2)
 
 ### 1. Horizontal Enterprise Clustering (PostgreSQL + Redis)
 - **Distributed Redis State (`RedisStateStore`):** Synchronizes sliding-window RPM rate limits (atomic Lua `ZSET`), daily tenant USD/token budgets (atomic Lua `Hash`), and cross-node agentic session taint/Crescendo risk across all replicas, with `redis://` / `rediss://` TLS and configurable fail-closed/fail-open error handling (`NG-CLUSTER-001`).
@@ -41,7 +41,47 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 - **One-Click Config Wrapper (`nullgate mcp-protect`):** Automatically wraps (with `.nullgate.bak` backup, `--dry-run`, and `--unwrap`) all local `stdio` servers inside `.cursor/mcp.json`, `.mcp.json`, or `claude_desktop_config.json` while skipping remote HTTP/SSE entries.
 - **Non-Blocking Live Dashboard Telemetry:** Ships local `stdio` allow/block/redact events asynchronously to `POST /v1/telemetry/events` (`--telemetry-url` + `--telemetry-token` or `NULLGATE_ADMIN_TOKEN`) with graceful `SIGINT`/`SIGTERM` child cleanup.
 
+### 6. Cross-Platform MCP Security Auditor (`nullgate mcp-audit`) & Auto-Discovery (`--auto`)
+- **Works With Any MCP Client & OS (Linux, macOS, Windows):** Protocol-native JSON-RPC 2.0 protection works with Cursor, Claude Code, Claude Desktop, VS Code, Windsurf, Cline, Zed, JetBrains AI, LangChain, CrewAI, or custom agents—via `--auto` discovery or any custom `--config <path>`.
+- **Static + Live Security Scanner (`nullgate mcp-audit`):** Grades MCP setups from **A to F**, catching unprotected `stdio` servers (`NG-AUDIT-001`), hardcoded secrets in `env`/`args` (`NG-AUDIT-002`), unencrypted `http://` endpoints (`NG-AUDIT-003`), overbroad filesystem paths (`NG-AUDIT-004`), unpinned `npx`/`uvx` packages (`NG-AUDIT-005`), live poisoned/denied tools (`NG-MCP-001`..`005`), and cross-server **Lethal Trifecta** chains (`NG-AUDIT-006`).
+- **CI/CD & GitHub Security Tab Native:** Outputs human-readable reports, `JSON`, or **SARIF 2.1.0** (`--format sarif --fail-on high`) and ships a reusable GitHub Action (`Moji-Ny/nullgate@v5.2.0`).
+
 ## Quick Start
+
+### Install NullGate CLI (Linux, macOS, Windows)
+```bash
+# Linux (x86_64 / arm64) & macOS (Apple Silicon / Intel)
+curl -fsSL https://raw.githubusercontent.com/Moji-Ny/nullgate/main/scripts/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Moji-Ny/nullgate/main/scripts/install.ps1 | iex
+```
+
+### Audit & Protect All Local MCP Clients in Seconds
+```bash
+# 1. Auto-discover and audit all local MCP configs (+ live tool probing)
+nullgate mcp-audit --auto --live
+
+# 2. Export SARIF 2.1.0 report for GitHub Security Tab / CI gates
+nullgate mcp-audit --auto --format sarif --fail-on high > nullgate-mcp.sarif
+
+# 3. One-click protection across all discovered MCP clients (with .nullgate.bak backup)
+nullgate mcp-protect --auto \
+  --policy policies/mcp-stdio-dev.yaml \
+  --baseline-file ~/.nullgate/mcp-baselines.json \
+  --telemetry-url http://127.0.0.1:8080
+```
+
+Or add NullGate directly to your GitHub Actions workflow:
+```yaml
+- uses: Moji-Ny/nullgate@v5.2.0
+  with:
+    auto: "true"
+    fail-on: "high"
+    sarif-file: "nullgate-mcp.sarif"
+```
 
 ### Protect Local AI Coding Agents (Cursor, Claude Code, Claude Desktop)
 Wrap all `stdio` MCP servers in one command using the developer preset (`policies/mcp-stdio-dev.yaml`):
