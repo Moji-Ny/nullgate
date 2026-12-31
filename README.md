@@ -14,7 +14,7 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 | **P95 Latency** | **3.21 µs** |
 | **P99 Latency** | **3.41 µs** |
 
-## Core Architecture & Capabilities (v5.0)
+## Core Architecture & Capabilities (v5.1)
 
 ### 1. Horizontal Enterprise Clustering (PostgreSQL + Redis)
 - **Distributed Redis State (`RedisStateStore`):** Synchronizes sliding-window RPM rate limits (atomic Lua `ZSET`), daily tenant USD/token budgets (atomic Lua `Hash`), and cross-node agentic session taint/Crescendo risk across all replicas, with `redis://` / `rediss://` TLS and configurable fail-closed/fail-open error handling (`NG-CLUSTER-001`).
@@ -35,7 +35,52 @@ Measured in release mode with active compliance rule packs across OpenAI, Anthro
 - **Signed Audit Export (`GET /v1/compliance/export?format=json|csv`):** One-click compliance bundle with cryptographic hash-chain proof, OWASP LLM/Agentic coverage, FinOps breakdown, and `x-nullgate-bundle-sha256` digest.
 - **FinOps & Persistent MCP Gateway (`NG-MCP-001`..`005`):** Exact multi-provider token/USD accounting, daily tenant budgets (`HTTP 402`), HMAC-SHA256 SIEM webhooks, offline Enterprise license issuance (`nullgate license-gen`), and persistent SHA-256 MCP rug-pull baselines.
 
+### 5. Local `stdio` MCP Firewall (`nullgate mcp-wrap` & `nullgate mcp-protect`)
+- **Transparent `stdio` Shim (`nullgate mcp-wrap`):** Protects local MCP servers in **Cursor**, **Claude Code**, **Claude Desktop**, **Windsurf**, and **VS Code** with zero proxy setup—keeping `stdout` strictly pure JSON-RPC 2.0 while routing security logs to `stderr`.
+- **Bidirectional Protection & Persistent Baselines:** Blocks denied tools, dangerous arguments, path traversal, SSRF in `resources/read`, indirect prompt injection, poisoned `tools/list` definitions, and cross-restart rug pulls (`--baseline-file`), while auto-redacting secrets/PII in tool responses and enforcing `SessionGuard` taint chains (`policies/mcp-stdio-dev.yaml`).
+- **One-Click Config Wrapper (`nullgate mcp-protect`):** Automatically wraps (with `.nullgate.bak` backup, `--dry-run`, and `--unwrap`) all local `stdio` servers inside `.cursor/mcp.json`, `.mcp.json`, or `claude_desktop_config.json` while skipping remote HTTP/SSE entries.
+- **Non-Blocking Live Dashboard Telemetry:** Ships local `stdio` allow/block/redact events asynchronously to `POST /v1/telemetry/events` (`--telemetry-url` + `--telemetry-token` or `NULLGATE_ADMIN_TOKEN`) with graceful `SIGINT`/`SIGTERM` child cleanup.
+
 ## Quick Start
+
+### Protect Local AI Coding Agents (Cursor, Claude Code, Claude Desktop)
+Wrap all `stdio` MCP servers in one command using the developer preset (`policies/mcp-stdio-dev.yaml`):
+```bash
+# Preview changes safely before modifying your MCP config
+nullgate mcp-protect --config ~/.cursor/mcp.json \
+  --policy policies/mcp-stdio-dev.yaml \
+  --baseline-file ~/.nullgate/mcp-baselines.json \
+  --telemetry-url http://127.0.0.1:8080 \
+  --dry-run
+
+# Apply protection (automatically creates ~/.cursor/mcp.json.nullgate.bak)
+nullgate mcp-protect --config ~/.cursor/mcp.json \
+  --policy policies/mcp-stdio-dev.yaml \
+  --baseline-file ~/.nullgate/mcp-baselines.json \
+  --telemetry-url http://127.0.0.1:8080
+
+# Revert back to original commands anytime
+nullgate mcp-protect --config ~/.cursor/mcp.json --unwrap
+```
+
+Or wrap a single server manually inside `.cursor/mcp.json` / `.mcp.json`:
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "nullgate",
+      "args": [
+        "mcp-wrap",
+        "--server-name", "filesystem",
+        "--policy", "policies/mcp-stdio-dev.yaml",
+        "--baseline-file", "~/.nullgate/mcp-baselines.json",
+        "--",
+        "npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"
+      ]
+    }
+  }
+}
+```
 
 ### Single-Node Production Stack (SQLite WAL)
 ```bash
@@ -75,7 +120,7 @@ Open the live v5 SOC, Cluster, Compliance & FinOps dashboard at `http://127.0.0.
 | `/v1/inspect` | `POST` | Direct payload inspection API |
 | `/v1/mcp/baselines` | `GET` | Persisted canonical SHA-256 MCP tool baselines |
 | `/v1/telemetry/summary` | `GET` | Aggregated firewall, latency, policy & campaign metrics |
-| `/v1/telemetry/events` | `GET` | Filterable recent firewall events |
+| `/v1/telemetry/events` | `GET` / `POST` | Filterable recent firewall events & external `mcp-stdio` ingestion |
 | `/v1/telemetry/campaigns` | `GET` / `POST` | Red Team campaign history & ingestion |
 
 ## SDKs, CI/CD & Kubernetes
